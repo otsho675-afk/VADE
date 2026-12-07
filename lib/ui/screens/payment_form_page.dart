@@ -138,6 +138,8 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
     final editing = widget.editing != null;
     final scheme = theme.colorScheme;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final previewAmount = parseMoneyToCents(_amount.text) ?? 0;
+    final previewCount = _kind == PaymentKind.installment ? (int.tryParse(_count.text) ?? 0).clamp(0, 240) : 1;
     return Scaffold(
       appBar: AppBar(title: Text(editing ? 'Ödemeyi düzenle' : 'Yeni ödeme ekle',
         style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
@@ -273,6 +275,7 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                 if (_kind == PaymentKind.invoice) ...[
                   DropdownButtonFormField<InvoiceCategory>(
                     initialValue: _category,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Fatura kategorisi',
                       prefixIcon: Icon(Icons.category_outlined)),
@@ -298,6 +301,7 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                 const SizedBox(height: 14),
                 _formLabel(context, 'Tutar (TL) *'),
                 TextFormField(controller: _amount,
+                  onChanged: (_) => setState(() {}),
                   textInputAction: TextInputAction.next,
                   inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9., ]')), LengthLimitingTextInputFormatter(20)],
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -323,6 +327,22 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                       final n = int.tryParse(v ?? '');
                       return n == null || n < 1 || n > 240 ? '1 ile 240 arasında taksit sayısı girin.' : null;
                     }),
+                ],
+                if (previewAmount > 0) ...[
+                  const SizedBox(height: 14),
+                  Container(padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: scheme.primary.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(14)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_kind == PaymentKind.installment ? 'Planlanan toplam tutar' : 'Dönem tutarı',
+                        style: theme.textTheme.bodyMedium),
+                      const SizedBox(height: 4),
+                      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                        child: Text(formatMoney(previewAmount * previewCount),
+                          style: theme.textTheme.headlineSmall?.copyWith(color: scheme.primary))),
+                      if (_kind == PaymentKind.installment)
+                        Text('$previewCount taksit × ${formatMoney(previewAmount)}'),
+                    ])),
                 ],
                 if (!editing) ...[
                   const SizedBox(height: 14),

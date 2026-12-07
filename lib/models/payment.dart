@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -95,20 +96,61 @@ class PaymentPlan {
   bool get isFinite => !kind.isRecurring;
 }
 
+class PartialPayment {
+  final int amountCents;
+  final DateTime date;
+  final String note;
+  const PartialPayment(this.amountCents, this.date, this.note);
+
+  Map<String, Object?> toMap() => {
+    'amount_cents': amountCents, 'date': date.toIso8601String(), 'note': note,
+  };
+
+  static List<PartialPayment> decode(Object? value) {
+    if (value == null) return const [];
+    final rows = jsonDecode(value as String) as List;
+    if (rows.length > 10000) throw const FormatException('Çok fazla ara ödeme.');
+    return List<PartialPayment>.unmodifiable(rows.map((row) {
+      final m = row as Map;
+      final cents = m['amount_cents'] as int;
+      final date = DateTime.parse(m['date'] as String);
+      final note = m['note'] as String;
+      if (cents <= 0 || cents > 999999999999 || note.length > 500 ||
+          date.year < 2000 || date.year > 2200) {
+        throw const FormatException('Geçersiz ara ödeme.');
+      }
+      return PartialPayment(cents, date, note);
+    }));
+  }
+}
+
 class DueItem {
   final int id;
   final int planId;
   final int sequence;
   final DateTime dueDate;
-  final int amountCents;
+  final int originalAmountCents;
+  final List<PartialPayment> partialPayments;
   final DateTime? paidAt;
   final PaymentPlan plan;
 
   const DueItem({
     required this.id, required this.planId, required this.sequence,
-    required this.dueDate, required this.amountCents, required this.paidAt,
-    required this.plan,
-  });
+    required this.dueDate, required int amountCents, required this.paidAt,
+    required this.plan, this.partialPayments = const [],
+  }) : originalAmountCents = amountCents;
+
+  int get partialPaidCents => partialPayments.fold(0, (sum, p) => sum + p.amountCents);
+  int get remainingCents => isPaid ? 0 : originalAmountCents - partialPaidCents;
+  int get totalPaidCents => originalAmountCents - remainingCents;
+  /// Open rows expose the outstanding balance; completed rows retain the original total.
+  int get amountCents => isPaid ? originalAmountCents : remainingCents;
+  Iterable<PartialPayment> get paymentEvents sync* {
+    yield* partialPayments;
+    if (paidAt != null && originalAmountCents > partialPaidCents) {
+      yield PartialPayment(originalAmountCents - partialPaidCents, paidAt!, '');
+    }
+  }
   bool get isPaid => paidAt != null;
   bool get isLate => !isPaid && dateOnly(dueDate).isBefore(dateOnly(DateTime.now()));
   int get daysLeft => dateOnly(dueDate).difference(dateOnly(DateTime.now())).inDays;
@@ -121,6 +163,7 @@ class DueItem {
     amountCents: m['amount_cents'] as int,
     paidAt: m['paid_at'] == null ? null : DateTime.parse(m['paid_at'] as String),
     plan: plan,
+    partialPayments: PartialPayment.decode(m['partial_payments']),
   );
 }
 

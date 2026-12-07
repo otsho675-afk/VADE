@@ -200,8 +200,8 @@ class _HomeShellState extends State<HomeShell> {
           ],
           Expanded(child: Column(children: [
             Container(
-              padding: EdgeInsets.fromLTRB(width < 420 ? 17 : 24, 12,
-                  width < 420 ? 17 : 24, 12),
+              padding: EdgeInsets.fromLTRB(width < 360 ? 10 : 17, 9,
+                  width < 360 ? 10 : 17, 9),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
                 border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
@@ -209,7 +209,7 @@ class _HomeShellState extends State<HomeShell> {
               child: Row(children: [
                 if (!desktop) ...[
                   Container(
-                    width: 45, height: 45,
+                    width: 38, height: 38,
                     padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
@@ -217,12 +217,12 @@ class _HomeShellState extends State<HomeShell> {
                         begin: Alignment.topLeft, end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(15)),
-                    child: const BrandMark(size: 31),
+                    child: const BrandMark(size: 26),
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: 8),
                   Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('VADESİ', style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    Text('VADESİ', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w900, letterSpacing: .6)),
                     Text(['Finansal kontrol panelin', 'Ödemelerini yönet', 'Nakit akışını keşfet', 'Tercihlerin'][_selected],
                       maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -348,6 +348,23 @@ class _HomeShellState extends State<HomeShell> {
         const SizedBox(height: 18),
         const Divider(color: Color(0x557BC3C5), height: 1),
         const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Bu ay ödenen', style: TextStyle(color: Color(0xFFD5F3EC), fontSize: 12)),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+              child: Text(formatCompactMoney(store.paidThisMonth),
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))),
+          ])),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Beklenen alacak', style: TextStyle(color: Color(0xFFD5F3EC), fontSize: 12)),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+              child: Text(formatCompactMoney(store.monthIncoming),
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))),
+          ])),
+        ]),
+        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Text('${store.unpaidItems.length} açık ödeme  ·  ${store.lateCount} geciken kayıt',
           style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(height: 16),
@@ -363,7 +380,8 @@ class _HomeShellState extends State<HomeShell> {
     ),
     const SizedBox(height: 16),
     LayoutBuilder(builder: (context, constraints) {
-      final width = constraints.maxWidth < 320 ? constraints.maxWidth : (constraints.maxWidth - 12) / 2;
+      final columns = constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 280 ? 2 : 1;
+      final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
       return Wrap(spacing: 12, runSpacing: 12, children: [
         SizedBox(width: width, child: SummaryTile(title: 'Beklenen tahsilat', value: formatCompactMoney(store.monthIncoming),
           footer: 'Bu aya kadar alacaklar', icon: Icons.south_west_rounded)),
@@ -429,7 +447,8 @@ class _HomeShellState extends State<HomeShell> {
       const Card(child: EmptyView(title: 'Henüz ödeme yok',
         message: 'İlk taksitinizi veya faturanızı ekleyerek başlayın.', icon: Icons.fact_check_outlined))
     else for (final item in store.upcoming.take(7)) ...[
-      PaymentRowCard(due: item, onTap: () => _openDetails(item), onPaid: () => _pay(item)),
+      PaymentRowCard(due: item, onTap: () => _openDetails(item), onPaid: () => _pay(item),
+        onPartial: () => showPartialPaymentDialog(context, store, item)),
       const SizedBox(height: 10),
     ],
     const SizedBox(height: 14),
@@ -463,11 +482,11 @@ class _HomeShellState extends State<HomeShell> {
         const SizedBox(width: 11),
         Expanded(child: Text('${store.unpaidItems.length} açık kayıt',
           style: Theme.of(context).textTheme.titleMedium)),
-        Text(formatCompactMoney(store.unpaidItems.where((item) =>
+        Flexible(child: Text(formatCompactMoney(store.unpaidItems.where((item) =>
           item.plan.direction == PaymentDirection.outgoing).fold<int>(0,
           (sum, item) => sum + item.amountCents)),
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: Theme.of(context).colorScheme.primary)),
+            color: Theme.of(context).colorScheme.primary), textAlign: TextAlign.end)),
       ]))),
     const SizedBox(height: 13),
     TextField(
@@ -487,7 +506,7 @@ class _HomeShellState extends State<HomeShell> {
     ),
     const SizedBox(height: 10),
     SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-      for (final f in ['Tümü', 'Bugün', '7 Gün', 'Bu ay', 'Gecikenler', 'Borçlar', 'Alacaklar', 'Taksit', 'Fatura', 'Abonelik', 'Tek seferlik', 'Geçmiş']) ...[
+      for (final f in ['Tümü', 'Bugün', '7 Gün', 'Bu ay', 'Gecikenler', 'Ara ödemeli', 'Borçlar', 'Alacaklar', 'Taksit', 'Fatura', 'Abonelik', 'Tek seferlik', 'Geçmiş']) ...[
         ChoiceChip(label: Text(f), selected: _filter == f, onSelected: (_) => setState(() => _filter = f)),
         const SizedBox(width: 8),
       ],
@@ -518,7 +537,7 @@ class _HomeShellState extends State<HomeShell> {
     const SizedBox(height: 12),
     Builder(builder: (context) {
       final showEveryPeriod = _showAllInstallments ||
-        const ['Gecikenler', 'Bugün', '7 Gün', 'Bu ay'].contains(_filter);
+        const ['Gecikenler', 'Bugün', '7 Gün', 'Bu ay', 'Ara ödemeli'].contains(_filter);
       final source = _filter == 'Geçmiş' ? store.history :
         (showEveryPeriod ? store.unpaidItems : store.upcoming);
       final filtered = LedgerInsights.filterAndSort(
@@ -555,7 +574,8 @@ class _HomeShellState extends State<HomeShell> {
                 trailing: Text(formatCompactMoney(p.amountCents)),
                 onTap: () => _openDetails(p),
               ))
-            else PaymentRowCard(due: p, onTap: () => _openDetails(p), onPaid: () => _pay(p)),
+            else PaymentRowCard(due: p, onTap: () => _openDetails(p), onPaid: () => _pay(p),
+              onPartial: () => showPartialPaymentDialog(context, store, p)),
             const SizedBox(height: 10),
           ]],
       ]);
@@ -564,7 +584,6 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _reportsPage() {
     final all = store.items;
-    final historical = store.history;
     final cashFlow = LedgerInsights.forecast(store.items);
     final overdueIncoming = LedgerInsights.overdueIncoming(store.items);
     final outgoingOpen = store.unpaidItems.where((p) =>
@@ -579,10 +598,10 @@ class _HomeShellState extends State<HomeShell> {
       'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
       'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
     ];
-    final outgoingPaid = historical.where((p) => p.plan.direction == PaymentDirection.outgoing)
-      .fold<int>(0, (value, item) => value + item.amountCents);
-    final received = historical.where((p) => p.plan.direction == PaymentDirection.incoming)
-      .fold<int>(0, (value, item) => value + item.amountCents);
+    final outgoingPaid = all.where((p) => p.plan.direction == PaymentDirection.outgoing)
+      .fold<int>(0, (value, item) => value + item.totalPaidCents);
+    final received = all.where((p) => p.plan.direction == PaymentDirection.incoming)
+      .fold<int>(0, (value, item) => value + item.totalPaidCents);
     final futureInstallments = all.where((p) => !p.isPaid && p.plan.isFinite)
       .fold<int>(0, (sum, p) => sum + (p.plan.direction == PaymentDirection.outgoing ? p.amountCents : 0));
     final categories = <String, int>{};
@@ -605,7 +624,7 @@ class _HomeShellState extends State<HomeShell> {
         final w = (c.maxWidth - 12 * (cols - 1)) / cols;
         return Wrap(spacing: 12, runSpacing: 12, children: [
           SizedBox(width: w, child: SummaryTile(title: 'Kaydedilen ödemeler', value: formatCompactMoney(outgoingPaid),
-            footer: '${historical.where((p) => p.plan.direction == PaymentDirection.outgoing).length} ödeme', icon: Icons.check_circle_outline)),
+            footer: '${all.where((p) => p.plan.direction == PaymentDirection.outgoing).expand((p) => p.paymentEvents).length} ödeme', icon: Icons.check_circle_outline)),
           SizedBox(width: w, child: SummaryTile(title: 'Tahsil edilen', value: formatCompactMoney(received),
             footer: 'Alacak geçmişi', icon: Icons.call_received_rounded)),
           SizedBox(width: w, child: SummaryTile(title: 'Kalan planlı borç', value: formatCompactMoney(futureInstallments),

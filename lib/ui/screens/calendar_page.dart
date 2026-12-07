@@ -131,8 +131,9 @@ class _CalendarPageState extends State<CalendarPage> {
               Card(child: ListTile(
                 leading: Icon(item.isPaid ? Icons.check_circle_outline : Icons.event_outlined),
                 title: Text(item.plan.title),
-                subtitle: Text('${item.plan.direction.label} · ${item.isPaid ? "Tamamlandı" : "Bekliyor"}'),
-                trailing: Text(formatCompactMoney(item.amountCents)),
+                subtitle: Text('${item.plan.direction.label} · ${item.isPaid ? "Tamamlandı" : item.partialPaidCents > 0 ? "Kısmi ödeme" : "Bekliyor"}'),
+                trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 100),
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(formatCompactMoney(item.amountCents)))),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) =>
                   PaymentDetailPage(store: widget.store, planId: item.planId))),
               )),
