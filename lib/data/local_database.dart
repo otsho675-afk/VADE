@@ -249,10 +249,10 @@ class LocalDatabase {
       }
       await txn.update('occurrences', {'paid_at': null, 'partial_payments': _encodePayments(entries)},
         where: 'id = ? AND paid_at IS NOT NULL', whereArgs: [current.id]);
-      if (occurrence.plan.kind.isRecurring) {
+      if (current.plan.kind.isRecurring) {
         await txn.delete('occurrences',
           where: 'plan_id = ? AND sequence > ? AND paid_at IS NULL',
-          whereArgs: [occurrence.planId, occurrence.sequence],
+          whereArgs: [current.planId, current.sequence],
         );
       }
     });

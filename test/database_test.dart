@@ -146,6 +146,24 @@ void main() {
     expect((await db.allItems()).single.remainingCents, 700000);
   });
 
+  test('Legacy version 1 backup restores without losing existing rows', () async {
+    await db.addPlan(draft());
+    final first = (await db.allItems()).first;
+    await db.pay(first);
+    final backup = jsonDecode(await db.exportBackup()) as Map<String, dynamic>;
+    backup['version'] = 1;
+    for (final row in backup['occurrences'] as List) {
+      (row as Map).remove('partial_payments');
+    }
+    await db.restoreBackup(jsonEncode(backup));
+    final items = await db.allItems();
+    expect(items.length, 3);
+    expect(items.first.isPaid, true);
+    expect(items.first.totalPaidCents, 125075);
+    expect(items.last.remainingCents, 125075);
+    expect(items.every((e) => e.partialPayments.isEmpty), true);
+  });
+
   test('Recurring period only advances on final settlement', () async {
     await db.addPlan(draft(kind: PaymentKind.subscription));
     var item = (await db.allItems()).single;

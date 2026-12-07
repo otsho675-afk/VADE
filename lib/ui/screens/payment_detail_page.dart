@@ -61,7 +61,7 @@ class PaymentDetailPage extends StatelessWidget {
   Future<void> _removePartial(BuildContext context, DueItem item, int index) async {
     final ok = await confirmAction(context, title: 'Ara ödemeyi sil',
       body: 'Bu tutar kalan borca geri eklenecek.', confirm: 'Sil', destructive: true);
-    if (!ok) return;
+    if (!ok || !context.mounted) return;
     try {
       await store.removePartialPayment(item, index);
       if (context.mounted) showSuccess(context, 'Ara ödeme silindi.');
@@ -73,7 +73,7 @@ class PaymentDetailPage extends StatelessWidget {
   Future<void> _paid(BuildContext context, DueItem item) async {
     try {
       await store.markPaid(item);
-      if (context.mounted) showSuccess(context, 'Ödeme kaydedildi. Sonraki taksit güncellendi.');
+      if (context.mounted) showSuccess(context, 'Kalan ödeme kaydedildi.');
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
@@ -82,7 +82,7 @@ class PaymentDetailPage extends StatelessWidget {
   Future<void> _undo(BuildContext context, DueItem item) async {
     final ok = await confirmAction(context,
       title: 'Ödemeyi geri al',
-      body: 'Bu kaydı yeniden ödenmemiş olarak işaretlemek istiyor musunuz?',
+      body: 'Son ödeme geri alınacak. Varsa önceki ara ödemeler korunacak.',
       confirm: 'Geri al');
     if (!ok) return;
     try {

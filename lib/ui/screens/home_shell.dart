@@ -604,7 +604,7 @@ class _HomeShellState extends State<HomeShell> {
         final w = (c.maxWidth - 12 * (cols - 1)) / cols;
         return Wrap(spacing: 12, runSpacing: 12, children: [
           SizedBox(width: w, child: SummaryTile(title: 'Kaydedilen ödemeler', value: formatCompactMoney(outgoingPaid),
-            footer: '${historical.where((p) => p.plan.direction == PaymentDirection.outgoing).length} ödeme', icon: Icons.check_circle_outline)),
+            footer: '${all.where((p) => p.plan.direction == PaymentDirection.outgoing).expand((p) => p.paymentEvents).length} ödeme', icon: Icons.check_circle_outline)),
           SizedBox(width: w, child: SummaryTile(title: 'Tahsil edilen', value: formatCompactMoney(received),
             footer: 'Alacak geçmişi', icon: Icons.call_received_rounded)),
           SizedBox(width: w, child: SummaryTile(title: 'Kalan planlı borç', value: formatCompactMoney(futureInstallments),
