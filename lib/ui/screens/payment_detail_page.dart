@@ -11,52 +11,8 @@ class PaymentDetailPage extends StatelessWidget {
   final int planId;
   const PaymentDetailPage({super.key, required this.store, required this.planId});
 
-  Future<void> _partial(BuildContext context, DueItem item) async {
-    var amount = '';
-    var note = '';
-    final formKey = GlobalKey<FormState>();
-    final result = await showDialog<(int, String)>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(item.plan.direction == PaymentDirection.incoming ? 'Ara tahsilat ekle' : 'Ara ödeme ekle'),
-        content: SingleChildScrollView(child: Form(key: formKey, child: Column(
-          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Kalan: ${formatMoney(item.remainingCents)}'),
-            const SizedBox(height: 12),
-            TextFormField(onChanged: (value) => amount = value,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Tutar (TL)', hintText: '1000'),
-              validator: (value) {
-                final cents = parseMoneyToCents(value ?? '');
-                if (cents == null || cents <= 0) return 'Geçerli bir tutar girin.';
-                if (cents > item.remainingCents) return 'Kalan tutarı aşamaz.';
-                return null;
-              }),
-            const SizedBox(height: 12),
-            TextFormField(onChanged: (value) => note = value, maxLength: 500,
-              decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)')),
-            const Text('Kalan tutarın tamamı girilirse kayıt kapanır.'),
-          ],
-        ))),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () {
-            if (formKey.currentState!.validate()) {
-              Navigator.pop(dialogContext, (parseMoneyToCents(amount)!, note.trim()));
-            }
-          }, child: const Text('Kaydet')),
-        ],
-      ),
-    );
-    if (result == null || !context.mounted) return;
-    try {
-      await store.addPartialPayment(item, result.$1, note: result.$2);
-      if (context.mounted) showSuccess(context, 'Ödeme kaydedildi.');
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
-  }
+  Future<void> _partial(BuildContext context, DueItem item) =>
+      showPartialPaymentDialog(context, store, item);
 
   Future<void> _removePartial(BuildContext context, DueItem item, int index) async {
     final ok = await confirmAction(context, title: 'Ara ödemeyi sil',
@@ -121,6 +77,8 @@ class PaymentDetailPage extends StatelessWidget {
         final remaining = payments.where((p) => !p.isPaid).toList();
         final paid = payments.where((p) => p.isPaid).toList();
         final totalPaid = payments.fold<int>(0, (v, p) => v + p.totalPaidCents);
+        final balance = remaining.fold<int>(0, (v, p) => v + p.remainingCents);
+        final original = payments.fold<int>(0, (v, p) => v + p.originalAmountCents);
         return Scaffold(
           appBar: AppBar(
             title: const Text('Ödeme detayı'),
@@ -178,13 +136,33 @@ class PaymentDetailPage extends StatelessWidget {
                   const SizedBox(height: 20),
                   const Divider(color: Color(0x6686C7BE), height: 1),
                   const SizedBox(height: 16),
-                  const Text('PLAN TUTARI', style: TextStyle(color: Color(0xFFB9E9DE),
+                  Text(plan.direction == PaymentDirection.incoming ? 'KALAN ALACAK' : 'KALAN BORÇ', style: const TextStyle(color: Color(0xFFB9E9DE),
                     fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
                   const SizedBox(height: 5),
                   FittedBox(alignment: Alignment.centerLeft, fit: BoxFit.scaleDown,
-                    child: Text(formatMoney(plan.amountCents), style: const TextStyle(
+                    child: Text(formatMoney(balance), style: const TextStyle(
                       color: Colors.white, fontSize: 31, fontWeight: FontWeight.w900,
                       letterSpacing: -1))),
+                  const SizedBox(height: 14),
+                  ClipRRect(borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(minHeight: 7,
+                      value: original == 0 ? 0.0 : totalPaid / original,
+                      color: const Color(0xFFC9F7E9), backgroundColor: Colors.white24)),
+                  const SizedBox(height: 10),
+                  Text('Ödenen: ${formatMoney(totalPaid)} / ${formatMoney(original)}',
+                    style: const TextStyle(color: Color(0xFFD4F3EB), fontSize: 13)),
+                  if (remaining.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text('Sıradaki vade: ${formatDate(remaining.first.dueDate)}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 16),
+                    SizedBox(width: double.infinity, child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE7FCF8),
+                        foregroundColor: const Color(0xFF123C49)),
+                      onPressed: () => _partial(context, remaining.first),
+                      icon: const Icon(Icons.add_rounded),
+                      label: Text(plan.direction == PaymentDirection.incoming ? 'Ara tahsilat ekle' : 'Ara ödeme ekle'))),
+                  ],
                 ]),
               ),
               const SizedBox(height: 13),
@@ -198,7 +176,7 @@ class PaymentDetailPage extends StatelessWidget {
                   if (plan.kind.isRecurring)
                     _detailLine(context, 'Tekrar', 'Her ay · ödendiğinde sonraki dönem oluşturulur'),
                   _detailLine(context, 'Ödenen toplam', formatMoney(totalPaid)),
-                  _detailLine(context, 'Kalan tutar', formatMoney(remaining.fold(0, (sum, e) => sum + e.remainingCents))),
+                  _detailLine(context, 'Kalan tutar', formatMoney(balance)),
                 ],
               ))),
               if (plan.party.isNotEmpty || plan.iban.isNotEmpty) ...[
@@ -305,4 +283,82 @@ class PaymentDetailPage extends StatelessWidget {
       Expanded(child: Text(value, style: Theme.of(context).textTheme.bodyLarge)),
     ]),
   );
+}
+
+// Shared by payment cards and the detail screen.
+Future<void> showPartialPaymentDialog(BuildContext context, AppStore store, DueItem item) async {
+  var amount = '';
+  var note = '';
+  final formKey = GlobalKey<FormState>();
+  final incoming = item.plan.direction == PaymentDirection.incoming;
+  final result = await showModalBottomSheet<(int, String)>(
+    context: context, useSafeArea: true, isScrollControlled: true,
+    builder: (sheetContext) => StatefulBuilder(builder: (context, update) {
+      final entered = parseMoneyToCents(amount);
+      final valid = entered != null && entered > 0 && entered <= item.remainingCents;
+      final after = valid ? item.remainingCents - entered : item.remainingCents;
+      final scheme = Theme.of(context).colorScheme;
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(top: false, child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Form(key: formKey, child: Column(
+            mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(incoming ? 'Ara tahsilat ekle' : 'Ara ödeme ekle',
+                style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 6),
+              Text(item.plan.title, style: Theme.of(context).textTheme.bodyMedium),
+              const SizedBox(height: 16),
+              Container(padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: scheme.primary.withValues(alpha: .09),
+                  borderRadius: BorderRadius.circular(16)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('İşlem sonrası kalan'),
+                  const SizedBox(height: 5),
+                  FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                    child: Text(formatMoney(after), style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: scheme.primary))),
+                  const SizedBox(height: 5),
+                  Text('Mevcut bakiye: ${formatMoney(item.remainingCents)}'),
+                  Text('Vade: ${formatDate(item.dueDate)}'),
+                ])),
+              const SizedBox(height: 16),
+              TextFormField(onChanged: (value) => update(() => amount = value),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Tutar (TL)', prefixIcon: Icon(Icons.currency_lira_rounded)),
+                validator: (value) {
+                  final cents = parseMoneyToCents(value ?? '');
+                  if (cents == null || cents <= 0) return 'Geçerli bir tutar girin.';
+                  if (cents > item.remainingCents) return 'Kalan tutarı aşamaz.';
+                  return null;
+                }),
+              const SizedBox(height: 12),
+              TextFormField(onChanged: (value) => note = value, maxLength: 500,
+                decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)', prefixIcon: Icon(Icons.notes_outlined))),
+              const SizedBox(height: 6),
+              if (valid && after == 0)
+                const Padding(padding: EdgeInsets.only(bottom: 12),
+                  child: Text('Bu işlem kalan tutarın tamamını kapatacak.')),
+              FilledButton.icon(
+                onPressed: () {
+                  if (formKey.currentState!.validate()) {
+                    Navigator.pop(sheetContext, (parseMoneyToCents(amount)!, note.trim()));
+                  }
+                },
+                icon: const Icon(Icons.check_rounded), label: const Text('Kaydet')),
+              TextButton(onPressed: () => Navigator.pop(sheetContext), child: const Text('Vazgeç')),
+            ],
+          )),
+        )),
+      );
+    }),
+  );
+  if (result == null || !context.mounted) return;
+  try {
+    await store.addPartialPayment(item, result.$1, note: result.$2);
+    if (context.mounted) showSuccess(context, 'Ödeme kaydedildi.');
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
 }

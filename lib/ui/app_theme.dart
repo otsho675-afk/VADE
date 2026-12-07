@@ -5,12 +5,12 @@ class AppTheme {
   static const ink = Color(0xFF17313D);
   static const navy = Color(0xFF173B47);
   static const teal = Color(0xFF087F77);
-  static const darkBg = Color(0xFF0C1C23);
-  static const darkCard = Color(0xFF172D36);
+  static const darkBg = Color(0xFF101A21);
+  static const darkCard = Color(0xFF19272F);
 
   static ThemeData light() => _theme(
     Brightness.light, const Color(0xFF08776F),
-    const Color(0xFFF3F7F5), Colors.white,
+    const Color(0xFFF4F6F8), Colors.white,
   );
 
   static ThemeData dark() => _theme(
@@ -25,6 +25,7 @@ class AppTheme {
       seedColor: teal,
       brightness: mode,
       primary: primary,
+      onPrimary: dark ? const Color(0xFF073D37) : Colors.white,
       secondary: dark ? const Color(0xFFA9CCE5) : const Color(0xFF426D83),
       tertiary: dark ? const Color(0xFFF4CA8A) : const Color(0xFF9C6832),
       surface: card,
@@ -34,7 +35,7 @@ class AppTheme {
     final titleColor = dark ? const Color(0xFFF2F8F6) : ink;
     final secondaryText = dark ? const Color(0xFFB7CBCB) : const Color(0xFF60777C);
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(24), side: BorderSide(color: border));
+      borderRadius: BorderRadius.circular(20), side: BorderSide(color: border));
     return ThemeData(
       useMaterial3: true,
       brightness: mode,
@@ -58,7 +59,7 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: dark ? const Color(0xFF203943) : const Color(0xFFFBFDFC),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: border)),
         enabledBorder: OutlineInputBorder(
@@ -96,7 +97,7 @@ class AppTheme {
         backgroundColor: card,
         surfaceTintColor: Colors.transparent,
         indicatorColor: primary.withValues(alpha: dark ? .24 : .11),
-        height: 72,
+        height: 64,
         labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
           color: states.contains(WidgetState.selected) ? primary : secondaryText,
           fontSize: 11, fontWeight: states.contains(WidgetState.selected)
@@ -117,6 +118,7 @@ class AppTheme {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: card,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       snackBarTheme: SnackBarThemeData(

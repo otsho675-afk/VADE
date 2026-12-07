@@ -7,8 +7,46 @@ import 'package:vadesi/state/app_store.dart';
 import 'package:vadesi/ui/app_theme.dart';
 import 'package:vadesi/ui/screens/home_shell.dart';
 import 'package:vadesi/ui/screens/calendar_page.dart';
+import 'package:vadesi/ui/widgets/common.dart';
+import 'package:vadesi/models/payment.dart';
+import 'package:vadesi/ui/screens/payment_detail_page.dart';
 
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets('Partial payment card and sheet fit small screens (dark=$dark)', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.now();
+      final plan = PaymentPlan(id: 1, title: 'Uzun ödeme başlığı', party: 'Kurum',
+        iban: '', note: '', kind: PaymentKind.single, direction: PaymentDirection.outgoing,
+        category: InvoiceCategory.other, amountCents: 800000, count: 1,
+        anchorDay: 14, startDate: now, createdAt: now);
+      final item = DueItem(id: 1, planId: 1, sequence: 1, dueDate: now,
+        amountCents: 800000, paidAt: null, plan: plan,
+        partialPayments: [PartialPayment(100000, now, '')]);
+      final store = AppStore()..loading = false;
+      await tester.pumpWidget(MaterialApp(theme: dark ? AppTheme.dark() : AppTheme.light(),
+        home: Scaffold(body: Builder(builder: (context) => SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: PaymentRowCard(due: item, onTap: () {}, onPaid: () {},
+            onPartial: () => showPartialPaymentDialog(context, store, item)))))));
+      await tester.pumpAndSettle();
+      expect(find.text('Kalan borç'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Ara ödeme'));
+      await tester.pumpAndSettle();
+      expect(find.text('İşlem sonrası kalan'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField).first, '2000');
+      await tester.pumpAndSettle();
+      expect(find.text(formatMoney(500000)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    });
+  }
+
   for (final width in [320.0, 390.0, 1440.0]) {
     testWidgets('Home and settings render at width $width', (tester) async {
       tester.view.physicalSize = Size(width, 1000);

@@ -43,6 +43,7 @@ class LedgerInsights {
       'Tek seferlik' => item.plan.kind == PaymentKind.single,
       'Borçlar' => item.plan.direction == PaymentDirection.outgoing,
       'Alacaklar' => item.plan.direction == PaymentDirection.incoming,
+      'Ara ödemeli' => item.partialPaidCents > 0,
       'Gecikenler' => dateOnly(item.dueDate).isBefore(now),
       'Bugün' => dateOnly(item.dueDate) == now,
       '7 Gün' => dueWithin(item, now, now.add(const Duration(days: 7))),

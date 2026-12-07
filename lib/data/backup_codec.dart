@@ -43,7 +43,7 @@ class BackupCodec {
       final sequences = <String>{};
       final plansWithItems = <int>{};
       for (final row in occurrences) {
-        _keys(row, const ['id', 'plan_id', 'sequence', 'due_date',
+        _keys(row, ['id', 'plan_id', 'sequence', 'due_date',
           'amount_cents', 'paid_at', if (root['version'] == 2) 'partial_payments']);
         if (root['version'] == 1) row['partial_payments'] = '[]';
         if (row['partial_payments'] is! String) throw const FormatException('Geçersiz ara ödeme geçmişi.');

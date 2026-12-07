@@ -24,7 +24,7 @@ class SummaryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Card(child: Padding(
-      padding: const EdgeInsets.all(17),
+      padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Container(width: 42, height: 42, alignment: Alignment.center,
@@ -33,7 +33,7 @@ class SummaryTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(14)),
             child: Icon(icon, color: scheme.primary, size: 21)),
         ]),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant,
             fontWeight: FontWeight.w700)),
@@ -75,8 +75,9 @@ class PaymentRowCard extends StatelessWidget {
   final DueItem due;
   final VoidCallback onTap;
   final VoidCallback onPaid;
+  final VoidCallback? onPartial;
   const PaymentRowCard({super.key, required this.due,
-    required this.onTap, required this.onPaid});
+    required this.onTap, required this.onPaid, this.onPartial});
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -89,69 +90,73 @@ class PaymentRowCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(22),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: LayoutBuilder(builder: (context, c) {
-          final narrow = c.maxWidth < 475;
-          final heading = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(width: 46, height: 46, alignment: Alignment.center,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(width: 42, height: 42, alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: scheme.primary.withValues(alpha: .09),
-                borderRadius: BorderRadius.circular(15)),
-              child: Icon(icon, size: 23, color: scheme.primary)),
-            const SizedBox(width: 13),
+                borderRadius: BorderRadius.circular(13)),
+              child: Icon(icon, size: 22, color: scheme.primary)),
+            const SizedBox(width: 11),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(due.plan.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800)),
-              const SizedBox(height: 5),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 3),
               Text(due.plan.party.isEmpty ? due.plan.kind.label : due.plan.party,
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-              const SizedBox(height: 9),
-              Wrap(spacing: 7, runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center, children: [
-                StatusPill(due: due),
-                if (!due.isPaid && due.partialPaidCents > 0)
-                  Text('Ara ödeme: ${formatCompactMoney(due.partialPaidCents)}',
-                    style: TextStyle(color: scheme.primary, fontSize: 12)),
-                Text(formatDate(due.dueDate),
-                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-                if (due.plan.kind == PaymentKind.installment)
-                  Text('${due.sequence}/${due.plan.count} taksit',
-                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-              ]),
             ])),
-          ]);
-          final amount = Text(formatCompactMoney(due.amountCents),
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: amountColor, fontWeight: FontWeight.w900, letterSpacing: -.5));
-          final action = FilledButton.tonalIcon(
-            onPressed: onPaid, icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-            label: Text(incoming ? 'Tahsil edildi' : 'Ödendi'),
-          );
-          if (narrow) {
-            return Column(children: [
-              heading,
-              const SizedBox(height: 15),
-              Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: .55)),
-              const SizedBox(height: 11),
-              Row(children: [
-                Expanded(child: amount),
-                const SizedBox(width: 8),
-                action,
-              ]),
-            ]);
-          }
-          return Row(children: [
-            Expanded(child: heading),
-            const SizedBox(width: 15),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              amount,
-              const SizedBox(height: 10),
-              action,
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 7, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StatusPill(due: due),
+              Text(formatDate(due.dueDate), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+              if (due.plan.kind == PaymentKind.installment)
+                Text('${due.sequence}/${due.plan.count} taksit', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
             ]),
-          ]);
-        }),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: .55)),
+          const SizedBox(height: 12),
+          Text(due.isPaid ? 'Tamamlanan tutar' : incoming ? 'Kalan alacak' : 'Kalan borç',
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(formatMoney(due.amountCents),
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                color: amountColor, fontWeight: FontWeight.w900, letterSpacing: -.6))),
+          if (!due.isPaid && due.partialPaidCents > 0) ...[
+            const SizedBox(height: 10),
+            ClipRRect(borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(minHeight: 6,
+                value: due.totalPaidCents / due.originalAmountCents,
+                backgroundColor: scheme.primary.withValues(alpha: .12))),
+            const SizedBox(height: 7),
+            Text('${formatCompactMoney(due.partialPaidCents)} ödendi / ${formatCompactMoney(due.originalAmountCents)}',
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+          ],
+          if (!due.isPaid) ...[
+            const SizedBox(height: 12),
+            LayoutBuilder(builder: (context, constraints) {
+              final partial = OutlinedButton.icon(onPressed: onPartial,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(incoming ? 'Ara tahsilat' : 'Ara ödeme'));
+              final complete = FilledButton.tonalIcon(onPressed: onPaid,
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(incoming ? 'Tahsil edildi' : 'Ödendi'));
+              if (onPartial == null) return complete;
+              if (constraints.maxWidth < 255 || MediaQuery.textScalerOf(context).scale(14) > 17) {
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [partial, const SizedBox(height: 6), complete]);
+              }
+              return Row(children: [
+                Expanded(child: partial), const SizedBox(width: 8), Expanded(child: complete),
+              ]);
+            }),
+          ],
+        ]),
       ),
     ));
   }
