@@ -112,6 +112,51 @@ void main() {
     expect((await db.allItems()).where((item) => item.isPaid).length, 2);
   });
 
+  test('Partial payments preserve original amount and due date, survive backup, and undo settlement', () async {
+    await db.addPlan(PlanDraft(title: 'Borç', party: '', iban: '', note: '',
+      kind: PaymentKind.single, direction: PaymentDirection.outgoing,
+      category: InvoiceCategory.other, amountCents: 800000, count: 1,
+      startDate: DateTime(2026, 12, 14)));
+    var item = (await db.allItems()).single;
+    await db.addPartialPayment(item, 100000, note: 'İlk ödeme');
+    item = (await db.allItems()).single;
+    expect(item.originalAmountCents, 800000);
+    expect(item.remainingCents, 700000);
+    expect(item.amountCents, 700000);
+    expect(item.dueDate, DateTime(2026, 12, 14));
+    expect(item.isPaid, false);
+    await expectLater(db.addPartialPayment(item, 700001), throwsFormatException);
+    await db.addPartialPayment(item, 200000);
+    await expectLater(db.addPartialPayment(item, 200000), throwsStateError);
+    item = (await db.allItems()).single;
+    expect(item.remainingCents, 500000);
+    final backup = await db.exportBackup();
+    await db.restoreBackup(backup);
+    item = (await db.allItems()).single;
+    expect(item.partialPayments.first.note, 'İlk ödeme');
+    await db.removePartialPayment(item, 1);
+    item = (await db.allItems()).single;
+    expect(item.remainingCents, 700000);
+    await db.addPartialPayment(item, 700000, note: 'Son ödeme');
+    item = (await db.allItems()).single;
+    expect(item.isPaid, true);
+    expect(item.remainingCents, 0);
+    expect(item.paymentEvents.fold<int>(0, (s, e) => s + e.amountCents), 800000);
+    await db.undo(item);
+    expect((await db.allItems()).single.remainingCents, 700000);
+  });
+
+  test('Recurring period only advances on final settlement', () async {
+    await db.addPlan(draft(kind: PaymentKind.subscription));
+    var item = (await db.allItems()).single;
+    await db.addPartialPayment(item, 100);
+    item = (await db.allItems()).single;
+    await db.pay(item);
+    final next = (await db.allItems()).last;
+    await db.addPartialPayment(next, 100);
+    await expectLater(db.undo(item), throwsStateError);
+  });
+
   test('Invalid input is rejected before database mutation', () async {
     await expectLater(db.addPlan(PlanDraft(title: '', party: '', iban: '', note: '',
       kind: PaymentKind.single, direction: PaymentDirection.outgoing,

@@ -110,6 +110,9 @@ class PaymentRowCard extends StatelessWidget {
               Wrap(spacing: 7, runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center, children: [
                 StatusPill(due: due),
+                if (!due.isPaid && due.partialPaidCents > 0)
+                  Text('Ara ödeme: ${formatCompactMoney(due.partialPaidCents)}',
+                    style: TextStyle(color: scheme.primary, fontSize: 12)),
                 Text(formatDate(due.dueDate),
                   style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                 if (due.plan.kind == PaymentKind.installment)

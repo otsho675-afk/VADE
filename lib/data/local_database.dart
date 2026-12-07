@@ -24,7 +24,12 @@ class LocalDatabase {
     final path = databasePath ?? (kIsWeb ? 'vadesi.db' : join(await selectedFactory.getDatabasesPath(), 'vadesi.db'));
     _db = await selectedFactory.openDatabase(
       path,
-      options: OpenDatabaseOptions(version: 1,
+      options: OpenDatabaseOptions(version: 2,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute("ALTER TABLE occurrences ADD COLUMN partial_payments TEXT NOT NULL DEFAULT '[]'");
+        }
+      },
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE plans (
@@ -51,6 +56,7 @@ class LocalDatabase {
             due_date TEXT NOT NULL,
             amount_cents INTEGER NOT NULL,
             paid_at TEXT,
+            partial_payments TEXT NOT NULL DEFAULT '[]',
             UNIQUE(plan_id, sequence),
             FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE
           )
@@ -130,6 +136,14 @@ class LocalDatabase {
     validateDraft(draft);
     final db = await connection;
     await db.transaction((txn) async {
+      final openRows = await txn.query('occurrences',
+        where: 'plan_id = ? AND paid_at IS NULL', whereArgs: [plan.id]);
+      for (final row in openRows) {
+        final item = DueItem.fromMap(row, plan);
+        if (draft.amountCents <= item.partialPaidCents) {
+          throw StateError('Yeni tutar, kaydedilen ara ödemelerden büyük olmalıdır.');
+        }
+      }
       await txn.update('plans', {
         'title': draft.title,
         'party': draft.party,
@@ -144,27 +158,75 @@ class LocalDatabase {
     await _persistWeb();
   }
 
+  Future<DueItem?> _current(Transaction txn, int id) async {
+    final rows = await txn.query('occurrences', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return null;
+    final plans = await txn.query('plans', where: 'id = ?', whereArgs: [rows.single['plan_id']]);
+    if (plans.isEmpty) return null;
+    return DueItem.fromMap(rows.single, PaymentPlan.fromMap(plans.single));
+  }
+
+  Future<void> _complete(Transaction txn, DueItem item, DateTime date) async {
+    await txn.update('occurrences', {'paid_at': date.toIso8601String()},
+      where: 'id = ? AND paid_at IS NULL', whereArgs: [item.id]);
+    if (item.plan.kind.isRecurring) {
+      final nextDue = addMonthsAnchored(item.plan.startDate, item.sequence, item.plan.anchorDay);
+      await txn.insert('occurrences', {
+        'plan_id': item.planId,
+        'sequence': item.sequence + 1,
+        'due_date': sqlDate(nextDue),
+        'amount_cents': item.plan.amountCents,
+        'paid_at': null,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+  }
+
   Future<void> pay(DueItem occurrence) async {
     final db = await connection;
     await db.transaction((txn) async {
-      final affected = await txn.update('occurrences', {
-        'paid_at': DateTime.now().toIso8601String(),
-      }, where: 'id = ? AND paid_at IS NULL', whereArgs: [occurrence.id]);
-      if (affected == 0) return;
-      if (occurrence.plan.kind.isRecurring) {
-        final nextDue = addMonthsAnchored(
-          occurrence.plan.startDate,
-          occurrence.sequence,
-          occurrence.plan.anchorDay,
-        );
-        await txn.insert('occurrences', {
-          'plan_id': occurrence.planId,
-          'sequence': occurrence.sequence + 1,
-          'due_date': sqlDate(nextDue),
-          'amount_cents': occurrence.plan.amountCents,
-          'paid_at': null,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      final item = await _current(txn, occurrence.id);
+      if (item == null || item.isPaid) return;
+      await _complete(txn, item, DateTime.now());
+    });
+    await _persistWeb();
+  }
+
+  String _encodePayments(List<PartialPayment> entries) =>
+      jsonEncode(entries.map((p) => p.toMap()).toList());
+
+  Future<void> addPartialPayment(DueItem occurrence, int cents, {String note = ''}) async {
+    if (cents <= 0 || note.length > 500) throw const FormatException('Ara ödeme bilgilerini kontrol edin.');
+    final db = await connection;
+    await db.transaction((txn) async {
+      final item = await _current(txn, occurrence.id);
+      if (item == null || item.isPaid ||
+          item.remainingCents != occurrence.remainingCents ||
+          _encodePayments(item.partialPayments) != _encodePayments(occurrence.partialPayments)) {
+        throw StateError('Ödeme değişti. Güncel kaydı yeniden açın.');
       }
+      if (cents > item.remainingCents) throw const FormatException('Ara ödeme kalan tutarı aşamaz.');
+      if (item.partialPayments.length >= 10000) throw StateError('Ara ödeme sınırına ulaşıldı.');
+      final now = DateTime.now();
+      await txn.update('occurrences', {'partial_payments': _encodePayments([
+        ...item.partialPayments, PartialPayment(cents, now, note.trim()),
+      ])}, where: 'id = ?', whereArgs: [item.id]);
+      if (cents == item.remainingCents) await _complete(txn, item, now);
+    });
+    await _persistWeb();
+  }
+
+  Future<void> removePartialPayment(DueItem occurrence, int index) async {
+    final db = await connection;
+    await db.transaction((txn) async {
+      final item = await _current(txn, occurrence.id);
+      if (item == null || item.isPaid ||
+          _encodePayments(item.partialPayments) != _encodePayments(occurrence.partialPayments)) {
+        throw StateError('Ödeme değişti veya tamamlandı.');
+      }
+      if (index < 0 || index >= item.partialPayments.length) throw StateError('Ara ödeme bulunamadı.');
+      final entries = [...item.partialPayments]..removeAt(index);
+      await txn.update('occurrences', {'partial_payments': _encodePayments(entries)},
+        where: 'id = ?', whereArgs: [item.id]);
     });
     await _persistWeb();
   }
@@ -174,16 +236,19 @@ class LocalDatabase {
     await db.transaction((txn) async {
       // Undo must be a no-op for a missing/already unpaid occurrence. Otherwise
       // a stale tap could delete later unpaid recurring periods.
-      final current = await txn.query('occurrences', columns: ['paid_at'],
-        where: 'id = ?', whereArgs: [occurrence.id], limit: 1);
-      if (current.isEmpty || current.first['paid_at'] == null) return;
+      final current = await _current(txn, occurrence.id);
+      if (current == null || !current.isPaid) return;
       final laterPaid = Sqflite.firstIntValue(await txn.rawQuery(
-        'SELECT COUNT(*) FROM occurrences WHERE plan_id = ? AND sequence > ? AND paid_at IS NOT NULL',
-        [occurrence.planId, occurrence.sequence],
+        'SELECT COUNT(*) FROM occurrences WHERE plan_id = ? AND sequence > ? AND (paid_at IS NOT NULL OR partial_payments != \'[]\')',
+        [current.planId, current.sequence],
       )) ?? 0;
       if (laterPaid > 0) throw StateError('Daha sonraki ödemeler kaydedildi. Önce son ödemeyi geri alın.');
-      await txn.update('occurrences', {'paid_at': null},
-        where: 'id = ? AND paid_at IS NOT NULL', whereArgs: [occurrence.id]);
+      final entries = [...current.partialPayments];
+      if (current.partialPaidCents == current.originalAmountCents && entries.isNotEmpty) {
+        entries.removeLast();
+      }
+      await txn.update('occurrences', {'paid_at': null, 'partial_payments': _encodePayments(entries)},
+        where: 'id = ? AND paid_at IS NOT NULL', whereArgs: [current.id]);
       if (occurrence.plan.kind.isRecurring) {
         await txn.delete('occurrences',
           where: 'plan_id = ? AND sequence > ? AND paid_at IS NULL',
@@ -210,7 +275,7 @@ class LocalDatabase {
   Future<String> exportBackup() async {
     final db = await connection;
     return db.transaction((txn) async => const JsonEncoder.withIndent('  ').convert({
-      'app': 'vadesi', 'version': 1,
+      'app': 'vadesi', 'version': 2,
       'exported_at': DateTime.now().toUtc().toIso8601String(),
       'plans': await txn.query('plans', orderBy: 'id'),
       'occurrences': await txn.query('occurrences', orderBy: 'id'),

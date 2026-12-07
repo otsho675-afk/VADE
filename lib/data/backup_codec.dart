@@ -12,7 +12,7 @@ class BackupCodec {
     }
     try {
       final root = jsonDecode(source) as Map<String, dynamic>;
-      if (root['app'] != 'vadesi' || root['version'] != 1) {
+      if (root['app'] != 'vadesi' || (root['version'] != 1 && root['version'] != 2)) {
         throw const FormatException('Desteklenmeyen yedek sürümü.');
       }
       final plans = _rows(root['plans']);
@@ -44,7 +44,9 @@ class BackupCodec {
       final plansWithItems = <int>{};
       for (final row in occurrences) {
         _keys(row, const ['id', 'plan_id', 'sequence', 'due_date',
-          'amount_cents', 'paid_at']);
+          'amount_cents', 'paid_at', if (root['version'] == 2) 'partial_payments']);
+        if (root['version'] == 1) row['partial_payments'] = '[]';
+        if (row['partial_payments'] is! String) throw const FormatException('Geçersiz ara ödeme geçmişi.');
         final plan = planMap[row['plan_id']];
         if (plan == null) throw const FormatException('Ödemenin planı bulunamadı.');
         final item = DueItem.fromMap(row, plan);
@@ -53,7 +55,9 @@ class BackupCodec {
             item.sequence < 1 || item.sequence > 100000 ||
             (plan.kind == PaymentKind.installment && item.sequence > plan.count) ||
             (plan.kind == PaymentKind.single && item.sequence != 1) ||
-            item.amountCents <= 0 || item.amountCents > 999999999999 ||
+            item.originalAmountCents <= 0 || item.originalAmountCents > 999999999999 ||
+            item.partialPaidCents > item.originalAmountCents ||
+            (!item.isPaid && item.remainingCents == 0) ||
             !_date(row['due_date']) ||
             (item.paidAt != null && (item.paidAt!.year < 2000 || item.paidAt!.year > 2200))) {
           throw const FormatException('Geçersiz ödeme kaydı.');

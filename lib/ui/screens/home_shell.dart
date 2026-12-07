@@ -564,7 +564,6 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _reportsPage() {
     final all = store.items;
-    final historical = store.history;
     final cashFlow = LedgerInsights.forecast(store.items);
     final overdueIncoming = LedgerInsights.overdueIncoming(store.items);
     final outgoingOpen = store.unpaidItems.where((p) =>
@@ -579,10 +578,10 @@ class _HomeShellState extends State<HomeShell> {
       'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
       'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
     ];
-    final outgoingPaid = historical.where((p) => p.plan.direction == PaymentDirection.outgoing)
-      .fold<int>(0, (value, item) => value + item.amountCents);
-    final received = historical.where((p) => p.plan.direction == PaymentDirection.incoming)
-      .fold<int>(0, (value, item) => value + item.amountCents);
+    final outgoingPaid = all.where((p) => p.plan.direction == PaymentDirection.outgoing)
+      .fold<int>(0, (value, item) => value + item.totalPaidCents);
+    final received = all.where((p) => p.plan.direction == PaymentDirection.incoming)
+      .fold<int>(0, (value, item) => value + item.totalPaidCents);
     final futureInstallments = all.where((p) => !p.isPaid && p.plan.isFinite)
       .fold<int>(0, (sum, p) => sum + (p.plan.direction == PaymentDirection.outgoing ? p.amountCents : 0));
     final categories = <String, int>{};

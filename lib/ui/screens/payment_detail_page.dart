@@ -11,6 +11,65 @@ class PaymentDetailPage extends StatelessWidget {
   final int planId;
   const PaymentDetailPage({super.key, required this.store, required this.planId});
 
+  Future<void> _partial(BuildContext context, DueItem item) async {
+    var amount = '';
+    var note = '';
+    final formKey = GlobalKey<FormState>();
+    final result = await showDialog<(int, String)>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(item.plan.direction == PaymentDirection.incoming ? 'Ara tahsilat ekle' : 'Ara ödeme ekle'),
+        content: SingleChildScrollView(child: Form(key: formKey, child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Kalan: ${formatMoney(item.remainingCents)}'),
+            const SizedBox(height: 12),
+            TextFormField(onChanged: (value) => amount = value,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Tutar (TL)', hintText: '1000'),
+              validator: (value) {
+                final cents = parseMoneyToCents(value ?? '');
+                if (cents == null || cents <= 0) return 'Geçerli bir tutar girin.';
+                if (cents > item.remainingCents) return 'Kalan tutarı aşamaz.';
+                return null;
+              }),
+            const SizedBox(height: 12),
+            TextFormField(onChanged: (value) => note = value, maxLength: 500,
+              decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)')),
+            const Text('Kalan tutarın tamamı girilirse kayıt kapanır.'),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () {
+            if (formKey.currentState!.validate()) {
+              Navigator.pop(dialogContext, (parseMoneyToCents(amount)!, note.trim()));
+            }
+          }, child: const Text('Kaydet')),
+        ],
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    try {
+      await store.addPartialPayment(item, result.$1, note: result.$2);
+      if (context.mounted) showSuccess(context, 'Ödeme kaydedildi.');
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _removePartial(BuildContext context, DueItem item, int index) async {
+    final ok = await confirmAction(context, title: 'Ara ödemeyi sil',
+      body: 'Bu tutar kalan borca geri eklenecek.', confirm: 'Sil', destructive: true);
+    if (!ok) return;
+    try {
+      await store.removePartialPayment(item, index);
+      if (context.mounted) showSuccess(context, 'Ara ödeme silindi.');
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
   Future<void> _paid(BuildContext context, DueItem item) async {
     try {
       await store.markPaid(item);
@@ -61,8 +120,7 @@ class PaymentDetailPage extends StatelessWidget {
         final plan = payments.first.plan;
         final remaining = payments.where((p) => !p.isPaid).toList();
         final paid = payments.where((p) => p.isPaid).toList();
-        final totalPaid = paid.fold<int>(0, (v, p) => v + p.amountCents);
-        final isCompact = MediaQuery.sizeOf(context).width < 580;
+        final totalPaid = payments.fold<int>(0, (v, p) => v + p.totalPaidCents);
         return Scaffold(
           appBar: AppBar(
             title: const Text('Ödeme detayı'),
@@ -140,8 +198,7 @@ class PaymentDetailPage extends StatelessWidget {
                   if (plan.kind.isRecurring)
                     _detailLine(context, 'Tekrar', 'Her ay · ödendiğinde sonraki dönem oluşturulur'),
                   _detailLine(context, 'Ödenen toplam', formatMoney(totalPaid)),
-                  if (plan.isFinite)
-                    _detailLine(context, 'Kalan tutar', formatMoney(remaining.fold(0, (sum, e) => sum + e.amountCents))),
+                  _detailLine(context, 'Kalan tutar', formatMoney(remaining.fold(0, (sum, e) => sum + e.remainingCents))),
                 ],
               ))),
               if (plan.party.isNotEmpty || plan.iban.isNotEmpty) ...[
@@ -162,7 +219,9 @@ class PaymentDetailPage extends StatelessWidget {
               if (remaining.isEmpty)
                 const Card(child: Padding(padding: EdgeInsets.all(22), child: Text('Bu plandaki tüm ödemeler tamamlandı.'))),
               for (final occurrence in payments) ...[
-                Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
+                Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
                   Icon(occurrence.isPaid ? Icons.check_circle_rounded : Icons.event_note_outlined,
                     color: occurrence.isPaid ? const Color(0xFF2E8C60) : Theme.of(context).colorScheme.primary),
                   const SizedBox(width: 10),
@@ -176,24 +235,50 @@ class PaymentDetailPage extends StatelessWidget {
                     const SizedBox(height: 5),
                     StatusPill(due: occurrence),
                   ])),
-                  if (!isCompact) ...[
-                    Text(formatCompactMoney(occurrence.amountCents), style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(width: 8),
-                  ],
+                  Flexible(child: Text(formatCompactMoney(occurrence.amountCents),
+                    textAlign: TextAlign.end, style: Theme.of(context).textTheme.titleMedium)),
                   PopupMenuButton<String>(
                     tooltip: 'Taksit işlemleri',
                     onSelected: (value) {
                       if (value == 'pay') _paid(context, occurrence);
                       if (value == 'undo') _undo(context, occurrence);
                       if (value == 'date') _editDate(context, occurrence);
+                      if (value == 'partial') _partial(context, occurrence);
                     },
                     itemBuilder: (_) => occurrence.isPaid ? [
                       const PopupMenuItem(value: 'undo', child: Text('Ödemeyi geri al')),
                     ] : [
+                      const PopupMenuItem(value: 'partial', child: Text('Ara ödeme ekle')),
                       const PopupMenuItem(value: 'pay', child: Text('Ödendi olarak işaretle')),
                       const PopupMenuItem(value: 'date', child: Text('Vade tarihini değiştir')),
                     ],
                   ),
+                ]),
+                if (occurrence.partialPayments.isNotEmpty) ...[
+                  const Divider(),
+                  _detailLine(context, 'Asıl tutar', formatMoney(occurrence.originalAmountCents)),
+                  _detailLine(context, 'Ödenen', formatMoney(occurrence.totalPaidCents)),
+                  _detailLine(context, 'Kalan', formatMoney(occurrence.remainingCents)),
+                  LinearProgressIndicator(value: occurrence.totalPaidCents / occurrence.originalAmountCents),
+                  const SizedBox(height: 8),
+                  Text('Ödeme geçmişi', style: Theme.of(context).textTheme.titleSmall),
+                  for (var i = 0; i < occurrence.partialPayments.length; i++)
+                    ListTile(contentPadding: EdgeInsets.zero, dense: true,
+                      title: Text(formatMoney(occurrence.partialPayments[i].amountCents)),
+                      subtitle: Text('${formatDate(occurrence.partialPayments[i].date)}'
+                        '${occurrence.partialPayments[i].note.isEmpty ? "" : " · ${occurrence.partialPayments[i].note}"}'),
+                      trailing: occurrence.isPaid ? null : IconButton(
+                        tooltip: 'Ara ödemeyi sil', icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _removePartial(context, occurrence, i))),
+                  if (occurrence.isPaid && occurrence.partialPaidCents < occurrence.originalAmountCents)
+                    ListTile(contentPadding: EdgeInsets.zero, dense: true,
+                      title: Text(formatMoney(occurrence.originalAmountCents - occurrence.partialPaidCents)),
+                      subtitle: Text('Son ödeme · ${formatDate(occurrence.paidAt!)}')),
+                ],
+                if (!occurrence.isPaid)
+                  OutlinedButton.icon(onPressed: () => _partial(context, occurrence),
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: Text(plan.direction == PaymentDirection.incoming ? 'Ara tahsilat ekle' : 'Ara ödeme ekle')),
                 ]))),
                 const SizedBox(height: 9),
               ],

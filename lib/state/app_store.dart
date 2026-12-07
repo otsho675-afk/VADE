@@ -97,6 +97,16 @@ class AppStore extends ChangeNotifier {
     await refresh();
   }
 
+  Future<void> addPartialPayment(DueItem item, int cents, {String note = ''}) async {
+    await db.addPartialPayment(item, cents, note: note);
+    await refresh();
+  }
+
+  Future<void> removePartialPayment(DueItem item, int index) async {
+    await db.removePartialPayment(item, index);
+    await refresh();
+  }
+
   Future<void> markPaid(DueItem item) async {
     await db.pay(item);
     await refresh();
@@ -195,10 +205,13 @@ class AppStore extends ChangeNotifier {
     !e.isPaid && e.plan.direction == PaymentDirection.incoming &&
     e.dueDate.isBefore(DateTime(DateTime.now().year, DateTime.now().month + 1))).fold(0, (sum, e) => sum + e.amountCents);
 
-  int get paidThisMonth => history.where((e) =>
-    e.plan.direction == PaymentDirection.outgoing &&
-    e.paidAt!.year == DateTime.now().year && e.paidAt!.month == DateTime.now().month
-  ).fold(0, (sum, e) => sum + e.amountCents);
+  int get paidThisMonth {
+    final now = DateTime.now();
+    return items.where((e) => e.plan.direction == PaymentDirection.outgoing)
+      .expand((e) => e.paymentEvents)
+      .where((p) => p.date.year == now.year && p.date.month == now.month)
+      .fold(0, (sum, p) => sum + p.amountCents);
+  }
 
   /// Count occurrences, not plans: three overdue installments are three missed payments.
   int get lateCount => unpaidItems.where((e) => e.isLate).length;
